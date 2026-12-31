@@ -35,7 +35,7 @@ Off until you add a key. Create one in the [Claude Console](https://platform.cla
 
 The key is stored only on your phone and is left out of backups. Set a monthly spend limit in the Console, and never put a key in this repository. Each photo is shrunk, stripped of its location, and sent straight to Anthropic, which keeps API data for up to 30 days.
 
-A photo cannot show oil, sugar or what is underneath, so treat the number as a rough guess. You can change every amount before it is saved. If Claude Opus 5.6 declines a photo, the request is set to retry on another Claude model.
+A photo cannot show oil, sugar or what is underneath, so treat the number as a rough guess. Weighing the food first helps: zero the scale with the empty plate on it, then type the food's weight before you take the photo. You can change every amount before it is saved. If Claude Opus 5.6 declines a photo, the request is set to retry on another Claude model.
 
 ## Change it
 

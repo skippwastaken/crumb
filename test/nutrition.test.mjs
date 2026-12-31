@@ -84,6 +84,18 @@ test('every barcode is valid and in the file the app will look in', () => {
   assert.ok(count > 400000, `${count} barcodes`);
 });
 
+test('fitToWeight always adds up to the weighed total', () => {
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  assert.deepEqual(n.fitToWeight([150, 120, 180], 900), [300, 240, 360]);
+  assert.deepEqual(n.fitToWeight([200], 185), [185]);
+  for (const [grams, total] of [[[1, 1, 1], 100], [[33, 33, 34], 301], [[500, 1, 1, 1], 50], [[7, 11, 13, 17, 19], 353]]) {
+    const out = n.fitToWeight(grams, total);
+    assert.equal(sum(out), total);
+    assert.ok(out.every((g) => Number.isInteger(g) && g >= 1), String(out));
+  }
+  assert.deepEqual(n.fitToWeight([5, 5, 5], 2), [5, 5, 5]);
+});
+
 test('bundled foods are sane', () => {
   const rows = JSON.parse(readFileSync(new URL('../data/foods.json', import.meta.url)));
   for (const [name, kcal, p, c, f, portions] of rows) {

@@ -452,18 +452,25 @@ function photo() {
     return;
   }
   const note = h('input', { name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Cooked in butter, half eaten…' });
+  const weight = h('input', { name: 'weight', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Without the plate' });
   const status = h('p', { class: 'muted', role: 'status' }, 'Works best from an angle, with the whole plate and a fork or hand in view.');
   const controller = new AbortController();
   let busy = false;
   const button = photoButton('Take or choose a photo', async (file) => {
     if (busy) return;
+    const grams = weight.value.trim() ? Math.round(parseNum(weight.value) ?? 0) : null;
+    if (grams != null && !(grams > 0 && grams <= 5000)) {
+      status.textContent = 'That weight doesn’t look right. Enter grams, such as 350, or leave it blank.';
+      weight.focus();
+      return;
+    }
     busy = true;
     button.hidden = true;
     status.textContent = 'Looking at your food. This can take up to a minute…';
     try {
-      const estimate = await estimateMeal({ key: state.settings.apiKey, file, note: note.value.trim(), signal: controller.signal });
+      const estimate = await estimateMeal({ key: state.settings.apiKey, file, note: note.value.trim(), weight: grams, signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (estimate.items.length) { photoResult(estimate, file); return; }
+      if (estimate.items.length) { photoResult({ ...estimate, weight: grams }, file); return; }
       status.textContent = estimate.note || 'No food found in that photo.';
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -477,6 +484,7 @@ function photo() {
     title: 'Photo estimate',
     onLeave: () => controller.abort(),
     body: [
+      h('label', { class: 'field' }, h('span', null, 'Food weight in grams (optional, but more accurate)'), weight),
       h('label', { class: 'field' }, h('span', null, 'Anything the photo can’t show? (optional)'), note),
       button,
       status,
@@ -484,7 +492,7 @@ function photo() {
   });
 }
 
-function photoResult({ items, low, high, note, cost }, file) {
+function photoResult({ items, low, high, note, cost, weight }, file) {
   const url = URL.createObjectURL(file);
   let rows = items.map((item) => ({ ...item }));
   const total = h('div', { class: 'facts', 'aria-live': 'polite' });
@@ -499,6 +507,7 @@ function photoResult({ items, low, high, note, cost }, file) {
       h('div', null, h('b', null, fmt(sum.kcal)), h('span', null, 'calories')),
       ...['protein', 'carbs', 'fat'].map((k) => h('div', null, h('b', null, `${Math.round(sum[k])} g`), h('span', null, k[0].toUpperCase() + k.slice(1)))));
     range.textContent = [
+      !edited() && weight ? `Matched to the ${fmt(weight)} g you weighed.` : '',
       !edited() && low && high > low ? `Could be anywhere from ${fmt(low)} to ${fmt(high)}.` : '',
       note,
     ].filter(Boolean).join(' ');

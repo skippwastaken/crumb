@@ -12,6 +12,16 @@ export function parseNum(text) {
   return Number(s);
 }
 
+/** Scales whole-gram amounts so they add up to exactly `total`, keeping each at 1 g or more. */
+export function fitToWeight(grams, total) {
+  const sum = grams.reduce((a, b) => a + b, 0);
+  if (!sum || total < grams.length) return grams;
+  const out = grams.map((g) => Math.max(1, Math.round((g * total) / sum)));
+  // Rounding can leave it a gram or two off; the heaviest food notices that least.
+  out[out.indexOf(Math.max(...out))] += total - out.reduce((a, b) => a + b, 0);
+  return out;
+}
+
 // ---- dates: always the phone's local calendar day, as YYYY-MM-DD ----
 
 export function dayKey(d = new Date()) {

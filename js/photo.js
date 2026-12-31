@@ -1,3 +1,5 @@
+import { fitToWeight } from './nutrition.js';
+
 // Photo estimates, using the person's own Claude API key. The key stays in this app's
 // storage on the phone; photos go straight from the phone to Anthropic and nowhere else.
 
@@ -109,9 +111,14 @@ async function ask({ key, file, longEdge, prompt, schema, signal }) {
 
 const clean = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
 
-/** Returns { items, low, high, note, cost }; each item is a food measured in grams. */
-export async function estimateMeal({ key, file, note, signal }) {
-  const prompt = note ? `${MEAL_PROMPT}\n\nThe person's note: ${note}` : MEAL_PROMPT;
+const weightPrompt = (grams) => `The person weighed the food: ${grams} g in total, without the plate. Make the grams of your items add up to that, and use the photo to judge how it is divided. If part of it is not eaten, such as bones or peel, keep that weight in the item it belongs to and count no calories for it. If the photo makes that weight hard to believe, say so in the note.`;
+
+/**
+ * Returns { items, low, high, note, cost }; each item is a food measured in grams.
+ * With `weight`, the grams add up to exactly that.
+ */
+export async function estimateMeal({ key, file, note, weight, signal }) {
+  const prompt = [MEAL_PROMPT, weight && weightPrompt(weight), note && `The person's note: ${note}`].filter(Boolean).join('\n\n');
   const { result, cost } = await ask({ key, file, longEdge: 1568, prompt, schema: MEAL_SCHEMA, signal });
   const items = result.items.filter((i) => clean(i.grams) && i.name.trim()).map((i) => ({
     grams: Math.max(1, Math.round(i.grams)),
@@ -124,7 +131,13 @@ export async function estimateMeal({ key, file, note, signal }) {
       portions: [{ label: 'g', mult: 0.01 }],
     },
   }));
-  return { items, low: clean(result.kcal_low), high: clean(result.kcal_high), note: result.note, cost };
+  let k = 1;
+  if (weight && items.length) {
+    const before = items.reduce((sum, i) => sum + i.grams, 0);
+    fitToWeight(items.map((i) => i.grams), weight).forEach((g, i) => { items[i].grams = g; });
+    k = items.reduce((sum, i) => sum + i.grams, 0) / before;
+  }
+  return { items, low: clean(result.kcal_low) * k, high: clean(result.kcal_high) * k, note: result.note, cost };
 }
 
 /** Returns the label's values, with null for anything unreadable. */
