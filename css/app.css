@@ -138,11 +138,12 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
 
 .field { display: block; }
 .field > span { display: block; font-size: 15px; color: var(--ink-2); margin-bottom: 4px; }
-input:not([type=radio], [type=date], [type=file]), select, .datein {
+input:not([type=radio], [type=date], [type=file]), textarea, select, .datein {
   width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px;
   border: 1px solid var(--line); background: var(--well); font-size: 17px;
 }
-input::placeholder { color: var(--ink-2); opacity: .8; }
+textarea { padding-block: 12px; line-height: 1.35; resize: none; font-family: inherit; }
+input::placeholder, textarea::placeholder { color: var(--ink-2); opacity: .8; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .grid2 { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; }
 .bigfield { display: flex; align-items: baseline; justify-content: center; gap: 8px; }

@@ -5,7 +5,7 @@ An open source calorie tracker for your phone. Scan a barcode, search for a food
 - **Scan** barcodes with the camera, from a photo, or by typing the number
 - **Quick add** calories, with macros if you want them
 - **429,000 US products** by barcode, drinks included, plus everything in Open Food Facts
-- **Photo estimates** (optional): calories from a picture of your plate, or a food filled in from its label. Needs your own Claude API key
+- **Estimates** (optional): calories from a picture of your plate or a description like "Big Mac, medium fries", or a food filled in from its label. Needs your own Claude API key
 - **Search** 5,300 everyday foods offline (USDA) and packaged foods online (Open Food Facts)
 - **Fix or add** a food once and it is remembered, barcode included
 - **Goals** for calories, protein, carbs and fat; a weekly chart; a weight log
@@ -27,15 +27,15 @@ The site is public, but it holds only the app. What you log is never uploaded.
 
 ## Your data
 
-Everything is stored in the app on your phone. Deleting the app deletes the diary, so use **Settings > Save a backup** now and then. Search words, and barcodes that are not in the US list, are sent to Open Food Facts to look foods up. Nothing else leaves the phone unless you turn on photo estimates.
+Everything is stored in the app on your phone. Deleting the app deletes the diary, so use **Settings > Save a backup** now and then. Search words, and barcodes that are not in the US list, are sent to Open Food Facts to look foods up. Nothing else leaves the phone unless you turn on estimates.
 
-## Photo estimates
+## Estimates with Claude
 
-Off until you add a key. Create one in the [Claude Console](https://platform.claude.com/keys/api-keys) with its scope set to a single workspace, add some credit, and paste the key into **Settings** in the app. Anthropic bills you directly, roughly a few cents per photo.
+Off until you add a key. Create one in the [Claude Console](https://platform.claude.com/keys/api-keys) with its scope set to a single workspace, add some credit, and paste the key into **Settings** in the app. Anthropic bills you directly, up to a few cents per estimate.
 
-The key is stored only on your phone and is left out of backups. Set a monthly spend limit in the Console, and never put a key in this repository. Each photo is shrunk, stripped of its location, and sent straight to Anthropic, which keeps API data for up to 30 days.
+The key is stored only on your phone and is left out of backups. Set a monthly spend limit in the Console, and never put a key in this repository. Photos are shrunk and stripped of their location first. They and your descriptions go straight to Anthropic, which keeps API data for up to 30 days.
 
-A photo cannot show oil, sugar or what is underneath, so treat the number as a rough guess. Weighing the food first helps: zero the scale with the empty plate on it, then type the food's weight before you take the photo. You can change every amount before it is saved. If Claude Opus 5.6 declines a photo, the request is set to retry on another Claude model.
+A photo cannot show oil, sugar or what is underneath, so treat the number as a rough guess. Weighing the food first helps: zero the scale with the empty plate on it, then type the food's weight before you take the photo. You can change every amount before it is saved. If Claude Opus 5.6 declines, the request is set to retry on another Claude model.
 
 ## Change it
 
@@ -47,7 +47,7 @@ Plain HTML, CSS and JavaScript, with no build step.
 | `js/progress.js` | Weekly chart and weight log |
 | `js/scanner.js` | Camera and barcode reading |
 | `js/foods.js` | Food lookups |
-| `js/photo.js` | Plate and label photos, through the Claude API |
+| `js/photo.js` | Estimates from photos and descriptions, through the Claude API |
 | `js/nutrition.js` | The math, with tests |
 | `js/store.js` | Storage and backups |
 | `data/upc/` | US products by barcode, in 1000 small files so a scan loads one |
@@ -62,6 +62,6 @@ After you upload a change, the phone picks it up in the background and shows it 
 - Packaged foods: [Open Food Facts](https://world.openfoodfacts.org), under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Anyone can edit it, so check values against the label.
 - US products and everyday foods: [USDA FoodData Central](https://fdc.nal.usda.gov) (Branded Foods and FNDDS), public domain.
 - Barcode reading: [zxing-wasm](https://github.com/Sec-ant/zxing-wasm), MIT.
-- Photo estimates: [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), bundled in `vendor/` with its [license](vendor/anthropic-sdk-LICENSE.txt).
+- Estimates: [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), bundled in `vendor/` with its [license](vendor/anthropic-sdk-LICENSE.txt).
 
 Crumb is released under the [MIT license](LICENSE).
