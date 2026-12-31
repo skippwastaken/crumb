@@ -432,15 +432,18 @@ function editFood(food, { barcode, back, note, done }) {
 
 // ---- estimate from a photo or a description ----
 
-function photoButton(text, onFile, primary) {
+const MAX_PHOTOS = 6;
+
+/** With `many`, several can be chosen at once and `onFile` runs for each. */
+function photoButton(text, onFile, { primary, many } = {}) {
   return h('label', { class: 'btn wide filebtn' + (primary ? ' primary' : '') }, icon('photo'), text,
     h('input', {
-      type: 'file', accept: 'image/*',
-      onchange: (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) onFile(file); },
+      type: 'file', accept: 'image/*', multiple: !!many,
+      onchange: (e) => { const files = [...e.target.files]; e.target.value = ''; files.forEach(onFile); },
     }));
 }
 
-/** The sheet for a photo, a description, or both. `draft` brings back what was typed. */
+/** The sheet for photos, a description, or both. `draft` brings back what was typed and the photos. */
 function estimate(draft = {}) {
   if (!state.settings.apiKey) {
     openSheet({
@@ -459,11 +462,41 @@ function estimate(draft = {}) {
   });
   note.value = draft.note ?? '';
   const weight = h('input', { name: 'weight', inputmode: 'decimal', autocomplete: 'off', placeholder: 'Without the plate', value: draft.weight ?? '' });
-  const tip = 'Add sizes, sauces and changes. With a photo, describe only what it can’t show.';
+  const tip = 'Add sizes, sauces and changes. With photos, describe only what they can’t show.';
   const status = h('p', { class: 'muted', role: 'status' }, tip);
   const controller = new AbortController();
 
-  const run = async (file) => {
+  const photos = []; // { file, url }
+  const strip = h('div', { class: 'shots' });
+  const addPhoto = (file) => {
+    if (photos.length >= MAX_PHOTOS) { status.textContent = `${MAX_PHOTOS} photos is the most for one meal.`; return; }
+    photos.push({ file, url: URL.createObjectURL(file) });
+    status.textContent = tip;
+    showPhotos();
+  };
+  const showPhotos = () => {
+    const n = photos.length;
+    strip.hidden = !n;
+    strip.replaceChildren(...photos.map((p, i) => h('div', null,
+      h('img', { src: p.url, alt: `Photo ${i + 1}` }),
+      h('button', {
+        type: 'button', class: 'icon-btn', 'aria-label': `Remove photo ${i + 1}`,
+        onclick: () => {
+          URL.revokeObjectURL(p.url);
+          photos.splice(photos.indexOf(p), 1);
+          status.textContent = tip;
+          showPhotos();
+        },
+      }, icon('close')))));
+    buttons.replaceChildren(...(n
+      ? [
+        h('button', { type: 'button', class: 'btn primary wide', onclick: run }, n > 1 ? `Estimate from ${n} photos` : 'Estimate from 1 photo'),
+        n < MAX_PHOTOS ? photoButton('Add another photo', addPhoto, { many: true }) : null,
+      ].filter(Boolean)
+      : [photoButton('Take or choose photos', addPhoto, { primary: true, many: true }), describe]));
+  };
+
+  const run = async () => {
     if (buttons.hidden) return;
     const grams = weight.value.trim() ? Math.round(parseNum(weight.value) ?? 0) : null;
     if (grams != null && !(grams > 0 && grams <= 5000)) {
@@ -471,27 +504,33 @@ function estimate(draft = {}) {
       weight.focus();
       return;
     }
-    const typed = { note: note.value.trim(), weight: weight.value.trim() };
+    const files = photos.map((p) => p.file);
+    const typed = { note: note.value.trim(), weight: weight.value.trim(), files };
     buttons.hidden = true;
-    status.textContent = file ? 'Looking at your food. This can take up to a minute…' : 'Working it out. This can take up to a minute…';
+    strip.inert = true;
+    status.textContent = files.length ? 'Looking at your food. This can take up to a minute…' : 'Working it out. This can take up to a minute…';
     try {
-      const result = await estimateMeal({ key: state.settings.apiKey, file, note: typed.note, weight: grams, signal: controller.signal });
+      const result = await estimateMeal({ key: state.settings.apiKey, files, note: typed.note, weight: grams, signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (result.items.length) { estimateResult({ ...result, weight: grams }, file, typed); return; }
-      status.textContent = result.note || (file ? 'No food found in that photo.' : 'No food found in that description.');
+      if (result.items.length) { estimateResult({ ...result, weight: grams }, typed); return; }
+      status.textContent = result.note || (files.length ? `No food found in ${files.length > 1 ? 'those photos' : 'that photo'}.` : 'No food found in that description.');
     } catch (e) {
       if (controller.signal.aborted) return;
       console.error(e);
       status.textContent = e.message;
     }
     buttons.hidden = false;
+    strip.inert = false;
   };
-  const describe = h('button', { type: 'button', class: 'btn wide', disabled: !note.value.trim(), onclick: () => run(null) }, 'Estimate without a photo');
-  const buttons = h('div', { class: 'stack' }, photoButton('Take or choose a photo', run, true), describe);
+  const describe = h('button', { type: 'button', class: 'btn wide', disabled: !note.value.trim(), onclick: run }, 'Estimate without a photo');
+  const buttons = h('div', { class: 'stack' });
+  showPhotos();
+  draft.files?.forEach(addPhoto);
   openSheet({
     title: 'Estimate a meal',
-    onLeave: () => controller.abort(),
+    onLeave: () => { controller.abort(); photos.forEach((p) => URL.revokeObjectURL(p.url)); },
     body: [
+      strip,
       h('label', { class: 'field' }, h('span', null, 'Describe it (optional with a photo)'), note),
       h('label', { class: 'field' }, h('span', null, 'Food weight in grams (optional, but more accurate)'), weight),
       buttons,
@@ -500,8 +539,8 @@ function estimate(draft = {}) {
   });
 }
 
-function estimateResult({ items, low, high, note, cost, weight }, file, typed) {
-  const url = file && URL.createObjectURL(file);
+function estimateResult({ items, low, high, note, cost, weight }, typed) {
+  const urls = typed.files.map((file) => URL.createObjectURL(file));
   let rows = items.map((item) => ({ ...item }));
   const total = h('div', { class: 'facts', 'aria-live': 'polite' });
   const list = h('ul', { class: 'rows' });
@@ -538,13 +577,14 @@ function estimateResult({ items, low, high, note, cost, weight }, file, typed) {
     title: 'Check the estimate',
     back: () => estimate(typed),
     tall: true,
-    onLeave: () => { if (url) URL.revokeObjectURL(url); },
+    onLeave: () => urls.forEach((url) => URL.revokeObjectURL(url)),
     body: sheetForm(async (form) => {
       const kept = rows.filter((r) => r.grams > 0);
       if (!kept.length) throw new Error('Enter at least one amount.');
       await saveFoods(kept, form.elements.meal.value);
     },
-    url ? h('img', { class: 'shot', src: url, alt: 'Your photo' }) : null,
+    urls.length > 1 ? h('div', { class: 'shots' }, ...urls.map((src, i) => h('div', null, h('img', { src, alt: `Photo ${i + 1}` })))) : null,
+    urls.length === 1 ? h('img', { class: 'shot', src: urls[0], alt: 'Your photo' }) : null,
     total, range, list,
     mealPicker(defaultMeal()),
     button,

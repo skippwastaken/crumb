@@ -5,7 +5,7 @@ An open source calorie tracker for your phone. Scan a barcode, search for a food
 - **Scan** barcodes with the camera, from a photo, or by typing the number
 - **Quick add** calories, with macros if you want them
 - **429,000 US products** by barcode, drinks included, plus everything in Open Food Facts
-- **Estimates** (optional): calories from a picture of your plate or a description like "Big Mac, medium fries", or a food filled in from its label. Needs your own Claude API key
+- **Estimates** (optional): calories from up to six pictures of a meal or a description like "Big Mac, medium fries", or a food filled in from its label. Needs your own Claude API key
 - **Search** 5,300 everyday foods offline (USDA) and packaged foods online (Open Food Facts)
 - **Fix or add** a food once and it is remembered, barcode included
 - **Goals** for calories, protein, carbs and fat; a weekly chart; a weight log
@@ -35,7 +35,7 @@ Off until you add a key. Create one in the [Claude Console](https://platform.cla
 
 The key is stored only on your phone and is left out of backups. Set a monthly spend limit in the Console, and never put a key in this repository. Photos are shrunk and stripped of their location first. They and your descriptions go straight to Anthropic, which keeps API data for up to 30 days.
 
-A photo cannot show oil, sugar or what is underneath, so treat the number as a rough guess. Weighing the food first helps: zero the scale with the empty plate on it, then type the food's weight before you take the photo. You can change every amount before it is saved. If Claude Opus 5.6 declines, the request is set to retry on another Claude model.
+A photo cannot show oil, sugar or what is underneath, so treat the number as a rough guess. Weighing the food first helps: zero the scale with the empty plate on it, then type the food's weight before you take the photo. Several photos of one meal go in one estimate, such as each dish, or the same plate from another angle; each extra photo adds about a cent. You can change every amount before it is saved. If Claude Opus 5.6 declines, the request is set to retry on another Claude model.
 
 ## Change it
 
