@@ -1,5 +1,5 @@
 import * as store from './store.js';
-import { fromOpenFoodFacts, fromUsda, normalizeBarcode } from './nutrition.js';
+import { fromBarcodeRow, fromOpenFoodFacts, fromUsda, normalizeBarcode, shard } from './nutrition.js';
 
 const FIELDS = 'code,product_name,brands,serving_size,serving_quantity,serving_quantity_unit,nutriments';
 
@@ -35,14 +35,37 @@ async function readJson(res) {
   return res.json();
 }
 
-/** The user's own version first, then a product scanned before, then Open Food Facts. */
+async function usProduct(code) {
+  const res = await fetch(`data/upc/${shard(code)}.json`);
+  if (!res.ok) throw new Error('The barcode list could not be loaded.');
+  const row = (await res.json())[code];
+  return row ? fromBarcodeRow(code, row) : null;
+}
+
+async function openFoodFacts(code) {
+  const data = await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`);
+  return data?.status === 1 && data.product ? fromOpenFoodFacts({ ...data.product, code }) : null;
+}
+
+/**
+ * The user's own version first, then a product scanned before, then the US list (values
+ * from the makers), then Open Food Facts. A match without calories is only a last resort.
+ */
 export async function lookupBarcode(raw) {
   const code = normalizeBarcode(raw);
   const saved = await store.foodsByBarcode(code);
   const local = saved.find((f) => f.source === 'custom') ?? saved[0];
   if (local) return local;
-  const data = await getJson(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`);
-  return data?.status === 1 && data.product ? fromOpenFoodFacts({ ...data.product, code }) : null;
+  let failure = null;
+  const attempt = (lookup) => lookup(code).catch((e) => { failure = e; return null; });
+  const us = await attempt(usProduct);
+  if (us?.nutr.kcal != null) return us;
+  const off = await attempt(openFoodFacts);
+  if (off?.nutr.kcal != null) return off;
+  if (us ?? off) return us ?? off;
+  // "Not found" is only true if both places could be asked.
+  if (failure) throw failure;
+  return null;
 }
 
 export async function searchPackaged(query, signal) {

@@ -41,7 +41,7 @@ export const entriesBetween = (from, to) =>
 export const foodsByBarcode = (code) =>
   run('foods', 'readonly', (tx) => tx.objectStore('foods').index('barcode').getAll(code));
 
-const DEFAULTS = { kcalGoal: null, proteinGoal: null, carbsGoal: null, fatGoal: null, weightUnit: 'lb' };
+const DEFAULTS = { kcalGoal: null, proteinGoal: null, carbsGoal: null, fatGoal: null, weightUnit: 'lb', apiKey: '' };
 
 export async function getSettings() {
   const rows = await all('settings');
@@ -54,6 +54,8 @@ export const setSetting = (key, value) => put('settings', { key, value });
 export async function exportAll() {
   const out = { app: 'crumb', version: 1, exportedAt: new Date().toISOString() };
   for (const s of STORES) out[s] = await all(s);
+  // Backups get shared and saved to the cloud, so the API key never goes in one.
+  out.settings = out.settings.filter((r) => r.key !== 'apiKey');
   return out;
 }
 

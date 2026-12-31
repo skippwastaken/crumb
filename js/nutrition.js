@@ -119,6 +119,27 @@ export function fromOpenFoodFacts(p) {
   };
 }
 
+// ---- data/upc (US packaged foods, by barcode) -> food ----
+
+/** `shard` picks the file a barcode is in; see tools/build-barcodes.py. */
+export const shard = (code) => code.slice(-4, -1);
+
+export function fromBarcodeRow(code, [name, brand, kcal, protein, carbs, fat, size, isMl, serving]) {
+  const unit = isMl ? 'ml' : 'g';
+  return {
+    id: 'upc:' + code,
+    source: 'upc',
+    barcode: code,
+    name,
+    brand,
+    nutr: { kcal, protein, carbs, fat },
+    portions: [
+      { label: `${/\d/.test(serving) ? serving : '1 serving'} (${size} ${unit})`, mult: 1 },
+      { label: unit, mult: 1 / size },
+    ],
+  };
+}
+
 // ---- bundled USDA foods -> food, and searching them ----
 
 export function fromUsda([name, kcal, protein, carbs, fat, portions]) {
@@ -133,21 +154,24 @@ export function fromUsda([name, kcal, protein, carbs, fat, portions]) {
 }
 
 const words = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9%]+/).filter(Boolean);
-const singular = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const singular = (w) => (/[^aeiou]ies$/.test(w) && w.length > 4 ? w.slice(0, -3) + 'y' : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 
 // Words that mark the plain version of a food, so they should not push it down the list.
-const PLAIN = new Set(['raw', 'whole', 'plain', 'cooked', 'nfs', 'no', 'added', 'fat']);
+const PLAIN = new Set(['raw', 'whole', 'plain', 'cooked', 'brewed', 'regular', 'no', 'added', 'fat']);
+const ALSO = { coke: 'cola', soda: 'soft', pop: 'soft' }; // the list says "Soft drink, cola"
 
 /** Lower is better; null means no match. Every typed word must start some word in the name. */
 export function matchScore(query, name) {
   const q = words(query).map(singular);
   if (!q.length) return null;
   const w = words(name).map(singular);
-  let score = w.filter((x) => !PLAIN.has(x)).length + w.length / 100;
+  const first = words(name.split(',')[0]).map(singular);
+  let score = first.length === q.length && q.every((t) => first.includes(t)) ? -3 : 0;
+  score += w.filter((x) => !PLAIN.has(x)).length + w.length / 100;
   for (const token of q) {
-    const at = w.findIndex((x) => x.startsWith(token));
+    const at = w.findIndex((x) => x.startsWith(token) || x === ALSO[token]);
     if (at < 0) return null;
-    score += at * 2 + (w[at] === token ? 0 : 3);
+    score += at * 2 + (w[at] === token || w[at] === ALSO[token] ? 0 : 3);
   }
   return score;
 }

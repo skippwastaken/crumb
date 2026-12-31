@@ -2,6 +2,7 @@ import * as store from './store.js';
 import { MEALS, dayKey, mealForHour, normalizeBarcode, parseNum, round1, scale, searchFoods, shiftDay, totals, validBarcode } from './nutrition.js';
 import { everydayFoods, lookupBarcode, searchPackaged } from './foods.js';
 import { decodePhoto, startScanner } from './scanner.js';
+import { estimateMeal, readLabel } from './photo.js';
 import { closeSheet, h, icon, openSheet, toast } from './dom.js';
 import { renderProgress } from './progress.js';
 
@@ -40,6 +41,7 @@ async function render() {
     ...(state.tab === 'diary' ? [h('div', { class: 'dock' },
       h('button', { type: 'button', class: 'btn', onclick: () => findFood() }, icon('search'), 'Search'),
       h('button', { type: 'button', class: 'btn', onclick: () => scan() }, icon('scan'), 'Scan'),
+      h('button', { type: 'button', class: 'btn', onclick: () => photo() }, icon('photo'), 'Photo'),
       h('button', { type: 'button', class: 'btn primary', onclick: () => quickAdd() }, icon('bolt'), 'Quick'))] : []),
     h('div', { class: 'tabs' }, tab('diary', 'Diary'), tab('progress', 'Progress'), tab('settings', 'Settings')));
 }
@@ -130,6 +132,21 @@ async function saveEntry(fields, existing) {
   await render();
   toast(existing ? 'Saved' : `Added ${fmt(entry.kcal)} calories to ${entry.meal}`,
     existing ? null : { label: 'Undo', run: guard(async () => { await store.remove('entries', entry.id); await render(); }) });
+  navigator.storage?.persist?.().catch(() => {});
+}
+
+/** Adds several foods at once, each measured in grams. */
+async function saveFoods(items, meal) {
+  const now = Date.now();
+  const entries = items.map(({ food, grams: amount }, i) => ({
+    id: crypto.randomUUID(), date: state.date, createdAt: now + i, meal, food, amount, portion: 0,
+    name: food.name, detail: `${amount} g · from a photo`, ...scale(food.nutr, amount / 100),
+  }));
+  for (const e of entries) await store.put('entries', e);
+  closeSheet();
+  await render();
+  toast(`Added ${fmt(totals(entries).kcal)} calories to ${meal}`,
+    { label: 'Undo', run: guard(async () => { for (const e of entries) await store.remove('entries', e.id); await render(); }) });
   navigator.storage?.persist?.().catch(() => {});
 }
 
@@ -271,6 +288,13 @@ function findFood({ meal, query = '' } = {}) {
 
 // ---- food detail: choose how much ----
 
+const SOURCES = {
+  off: 'From Open Food Facts, which anyone can edit. Check it against the label.',
+  upc: 'From the USDA list of US products. Recipes change, so check it against the label.',
+  usda: 'From USDA FoodData Central.',
+  photo: 'Estimated from a photo, so treat it as a rough number.',
+};
+
 const isUnit = (p) => p.label === 'g' || p.label === 'ml';
 
 function foodDetail(food, { entry, meal, back } = {}) {
@@ -327,7 +351,7 @@ function foodDetail(food, { entry, meal, back } = {}) {
     h('div', { class: 'split' },
       h('button', { type: 'button', class: 'link', onclick: () => editFood(food, { back: again, done: (f) => foodDetail(f, { entry: entry && { ...entry, portion: 0, amount: 1 }, meal, back }) }) }, 'Fix nutrition'),
       entry && h('button', { type: 'button', class: 'btn danger', onclick: () => deleteEntry(entry) }, 'Delete')),
-    food.source === 'custom' ? null : h('p', { class: 'muted' }, food.source === 'off' ? 'From Open Food Facts, which anyone can edit. Check it against the label.' : 'From USDA FoodData Central.')),
+    SOURCES[food.source] ? h('p', { class: 'muted' }, SOURCES[food.source]) : null),
   });
 }
 
@@ -335,16 +359,40 @@ function foodDetail(food, { entry, meal, back } = {}) {
 
 function editFood(food, { barcode, back, note, done }) {
   const p = food?.portions[0];
-  const unit = food?.portions.find(isUnit)?.label ?? 'g';
+  let unit = food?.portions.find(isUnit)?.label ?? 'g';
   const perUnit = food?.portions.find(isUnit)?.mult;
   const servingMult = p ? (isUnit(p) ? p.mult * 100 : p.mult) : 1;
   const n = food ? scale(food.nutr, servingMult) : {};
   const code = barcode ?? food?.barcode;
+  const weightField = numField(`Serving, ${unit}`, 'weight', perUnit ? round1(servingMult / perUnit) : null);
+
+  const controller = new AbortController();
+  const labelStatus = h('p', { class: 'muted', role: 'status' });
+  const labelPhoto = photoButton('Fill from a photo of the label', async (file) => {
+    labelStatus.textContent = 'Reading the label…';
+    try {
+      const l = await readLabel({ key: state.settings.apiKey, file, signal: controller.signal });
+      const f = labelPhoto.closest('form').elements;
+      const fill = (name, value) => { if (value != null) f[name].value = value; };
+      if (l.serving_size) {
+        unit = l.serving_unit;
+        weightField.firstChild.textContent = `Serving, ${unit}`;
+      }
+      if (!f.name.value.trim()) fill('name', l.name);
+      if (!f.brand.value.trim()) fill('brand', l.brand);
+      fill('serving', l.serving_name); fill('weight', l.serving_size);
+      for (const k of ['kcal', 'protein', 'carbs', 'fat']) fill(k, l[k]);
+      labelStatus.textContent = 'Filled in. Check the numbers against the label before saving.';
+    } catch (e) {
+      if (!controller.signal.aborted) labelStatus.textContent = e.message;
+    }
+  });
 
   openSheet({
     title: food ? 'Fix nutrition' : 'New food',
     back,
     tall: true,
+    onLeave: () => controller.abort(),
     body: sheetForm(async (form) => {
       const name = form.elements.name.value.trim();
       if (!name) { form.elements.name.focus(); throw new Error('Give the food a name.'); }
@@ -368,15 +416,122 @@ function editFood(food, { barcode, back, note, done }) {
       done(saved);
     },
     note && h('p', { class: 'muted' }, note),
+    state.settings.apiKey ? [labelPhoto, labelStatus] : null,
     h('label', { class: 'field' }, h('span', null, 'Name'), h('input', { name: 'name', maxlength: 80, autocomplete: 'off', value: food?.name === 'Unnamed product' ? '' : food?.name ?? '' })),
     h('label', { class: 'field' }, h('span', null, 'Brand (optional)'), h('input', { name: 'brand', maxlength: 60, autocomplete: 'off', value: food?.brand ?? '' })),
     h('div', { class: 'grid2' },
-      numField(`Serving, ${unit}`, 'weight', perUnit ? round1(servingMult / perUnit) : null),
+      weightField,
       h('label', { class: 'field' }, h('span', null, 'Serving name'), h('input', { name: 'serving', maxlength: 60, autocomplete: 'off', placeholder: '1 serving', value: p ? (isUnit(p) ? `100 ${unit}` : p.label) : '' }))),
     numField('Calories per serving', 'kcal', food?.nutr.kcal == null ? null : n.kcal),
     h('div', { class: 'grid3' }, numField('Protein, g', 'protein', n.protein), numField('Carbs, g', 'carbs', n.carbs), numField('Fat, g', 'fat', n.fat)),
     code ? h('p', { class: 'muted' }, `Saved with barcode ${code}, so the next scan finds it.`) : null,
     h('button', { class: 'btn primary wide' }, 'Save food')),
+  });
+}
+
+// ---- photo estimate ----
+
+function photoButton(text, onFile, primary) {
+  return h('label', { class: 'btn wide filebtn' + (primary ? ' primary' : '') }, icon('photo'), text,
+    h('input', {
+      type: 'file', accept: 'image/*',
+      onchange: (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) onFile(file); },
+    }));
+}
+
+function photo() {
+  if (!state.settings.apiKey) {
+    openSheet({
+      title: 'Photo estimate',
+      body: [
+        h('p', null, 'Take a photo of your plate and get an estimate of what is on it.'),
+        h('p', { class: 'muted' }, 'This uses Claude, an AI service you pay for with your own key. You add the key once, in Settings.'),
+        h('button', { type: 'button', class: 'btn primary wide', onclick: () => { closeSheet(); state.tab = 'settings'; render().then(() => document.getElementById('photo-key')?.scrollIntoView({ block: 'center' })); } }, 'Set it up'),
+      ],
+    });
+    return;
+  }
+  const note = h('input', { name: 'note', maxlength: 200, autocomplete: 'off', placeholder: 'Cooked in butter, half eaten…' });
+  const status = h('p', { class: 'muted', role: 'status' }, 'Works best from an angle, with the whole plate and a fork or hand in view.');
+  const controller = new AbortController();
+  let busy = false;
+  const button = photoButton('Take or choose a photo', async (file) => {
+    if (busy) return;
+    busy = true;
+    button.hidden = true;
+    status.textContent = 'Looking at your food. This can take up to a minute…';
+    try {
+      const estimate = await estimateMeal({ key: state.settings.apiKey, file, note: note.value.trim(), signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (estimate.items.length) { photoResult(estimate, file); return; }
+      status.textContent = estimate.note || 'No food found in that photo.';
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      console.error(e);
+      status.textContent = e.message;
+    }
+    busy = false;
+    button.hidden = false;
+  }, true);
+  openSheet({
+    title: 'Photo estimate',
+    onLeave: () => controller.abort(),
+    body: [
+      h('label', { class: 'field' }, h('span', null, 'Anything the photo can’t show? (optional)'), note),
+      button,
+      status,
+    ],
+  });
+}
+
+function photoResult({ items, low, high, note, cost }, file) {
+  const url = URL.createObjectURL(file);
+  let rows = items.map((item) => ({ ...item }));
+  const total = h('div', { class: 'facts', 'aria-live': 'polite' });
+  const list = h('ul', { class: 'rows' });
+  const button = h('button', { class: 'btn primary wide' }, 'Add');
+  const edited = () => rows.length !== items.length || rows.some((r, i) => r.grams !== items[i].grams);
+  const range = h('p', { class: 'muted' });
+
+  function update() {
+    const sum = totals(rows.map((r) => scale(r.food.nutr, r.grams / 100)));
+    total.replaceChildren(
+      h('div', null, h('b', null, fmt(sum.kcal)), h('span', null, 'calories')),
+      ...['protein', 'carbs', 'fat'].map((k) => h('div', null, h('b', null, `${Math.round(sum[k])} g`), h('span', null, k[0].toUpperCase() + k.slice(1)))));
+    range.textContent = [
+      !edited() && low && high > low ? `Could be anywhere from ${fmt(low)} to ${fmt(high)}.` : '',
+      note,
+    ].filter(Boolean).join(' ');
+    button.disabled = !rows.length;
+  }
+  list.append(...rows.map((r) => {
+    const kcal = h('span', { class: 'kcal' }, fmt(scale(r.food.nutr, r.grams / 100).kcal));
+    const li = h('li', { class: 'row photo-row' },
+      h('span', null, h('b', null, r.food.name)),
+      h('input', {
+        inputmode: 'decimal', autocomplete: 'off', value: r.grams, 'aria-label': `Grams of ${r.food.name}`, onfocus: (e) => e.target.select(),
+        oninput: (e) => { r.grams = parseNum(e.target.value) ?? 0; kcal.textContent = fmt(scale(r.food.nutr, r.grams / 100).kcal); update(); },
+      }), h('span', { class: 'muted' }, 'g'), kcal,
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remove ${r.food.name}`, onclick: () => { rows = rows.filter((x) => x !== r); li.remove(); update(); } }, icon('close')));
+    return li;
+  }));
+  update();
+
+  openSheet({
+    title: 'Check the estimate',
+    back: photo,
+    tall: true,
+    onLeave: () => URL.revokeObjectURL(url),
+    body: sheetForm(async (form) => {
+      const kept = rows.filter((r) => r.grams > 0);
+      if (!kept.length) throw new Error('Enter at least one amount.');
+      await saveFoods(kept, form.elements.meal.value);
+    },
+    h('img', { class: 'shot', src: url, alt: 'Your photo' }),
+    total, range, list,
+    mealPicker(defaultMeal()),
+    button,
+    cost ? h('p', { class: 'muted' }, `This photo cost you about ${cost < 0.01 ? 'a cent' : `${Math.round(cost * 100)} cents`}.`) : null),
   });
 }
 
@@ -487,6 +642,7 @@ async function settingsView() {
       goal('Calories', 'kcalGoal'),
       h('div', { class: 'grid3' }, goal('Protein, g', 'proteinGoal'), goal('Carbs, g', 'carbsGoal'), goal('Fat, g', 'fatGoal')),
       h('p', { class: 'muted' }, 'Leave any of these blank to track without a goal.')),
+    keyCard(),
     h('section', { class: 'card stack' },
       h('h2', null, 'Weight unit'),
       h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, 'Weight unit'),
@@ -517,8 +673,40 @@ async function settingsView() {
     h('section', { class: 'card stack' },
       h('h2', null, 'About'),
       h('p', { class: 'muted' }, 'Crumb is open source under the MIT license.'),
-      h('p', { class: 'muted' }, 'Packaged foods: ', h('a', { href: 'https://world.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ' (Open Database License). Everyday foods: USDA FoodData Central. When you search or scan, only the search words or barcode are sent to Open Food Facts.')),
+      h('p', { class: 'muted' }, 'Packaged foods: ', h('a', { href: 'https://world.openfoodfacts.org', target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ' (Open Database License) and USDA FoodData Central. Everyday foods: USDA. Search words, and barcodes missing from the US list, are sent to Open Food Facts. Photos go to Anthropic only if you turn on photo estimates.')),
   ];
+}
+
+function keyCard() {
+  const s = state.settings;
+  const save = async (value, message) => {
+    await store.setSetting('apiKey', value);
+    s.apiKey = value;
+    await render();
+    toast(message);
+  };
+  const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+  const privacy = 'The key stays on this phone and is left out of backups. Photos you take for an estimate are sent to Anthropic, which keeps API data for up to 30 days.';
+  if (s.apiKey) {
+    return h('section', { class: 'card stack', id: 'photo-key' },
+      h('h2', null, 'Photo estimates'),
+      h('div', { class: 'split' }, h('span', null, `On, with the key ending in ${s.apiKey.slice(-4)}`),
+        h('button', { type: 'button', class: 'link', onclick: guard(() => save('', 'Key removed')) }, 'Remove')),
+      h('p', { class: 'muted' }, privacy));
+  }
+  return h('section', { class: 'card stack', id: 'photo-key' },
+    h('h2', null, 'Photo estimates'),
+    h('p', { class: 'muted' }, 'Get calories from a photo of your plate, or fill in a food from its label. This uses Claude and costs roughly a few cents per photo, billed to you by Anthropic.'),
+    h('p', { class: 'muted' }, 'Create a key in the ', link('https://platform.claude.com/keys/api-keys', 'Claude Console'), ' with its scope set to one workspace, and add a little credit there. Then paste the key here.'),
+    sheetForm(async (form) => {
+      const value = form.elements.key.value.trim();
+      if (!/^sk-ant-[\w-]{20,}$/.test(value)) throw new Error('That doesn’t look like a Claude API key. It starts with sk-ant-.');
+      if (value.startsWith('sk-ant-admin')) throw new Error('That is an admin key. Create a regular API key instead.');
+      await save(value, 'Photo estimates are on');
+    },
+    h('input', { name: 'key', type: 'password', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', 'aria-label': 'Claude API key' }),
+    h('button', { class: 'btn primary wide' }, 'Save key')),
+    h('p', { class: 'muted' }, privacy));
 }
 
 async function saveBackup() {

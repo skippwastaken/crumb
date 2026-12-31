@@ -4,7 +4,7 @@
 const CACHE = 'crumb';
 const FILES = [
   './', 'manifest.webmanifest', 'css/app.css', 'data/foods.json',
-  'js/app.js', 'js/dom.js', 'js/foods.js', 'js/nutrition.js', 'js/progress.js', 'js/scanner.js', 'js/store.js',
+  'js/app.js', 'js/dom.js', 'js/foods.js', 'js/nutrition.js', 'js/photo.js', 'js/progress.js', 'js/scanner.js', 'js/store.js',
   'vendor/zxing-reader.js', 'vendor/zxing_reader.wasm', 'icons/icon-180.png', 'icons/icon-192.png',
 ];
 

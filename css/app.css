@@ -68,6 +68,7 @@ nav {
 }
 .dock, .tabs { max-width: 560px; margin: 0 auto; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .dock { gap: 8px; padding: 10px 16px 4px; }
+.dock .btn { flex-direction: column; gap: 2px; padding: 6px 0; font-size: 15px; min-height: 56px; }
 .tabs button { min-height: 48px; color: var(--ink-2); font-size: 15px; font-weight: 550; }
 .tabs button[aria-current] { color: var(--ink); font-weight: 700; }
 
@@ -175,6 +176,11 @@ input::placeholder { color: var(--ink-2); opacity: .8; }
 .filebtn { position: relative; }
 .filebtn input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
 .filebtn:focus-within { outline: 3px solid var(--accent); }
+
+.shot { display: block; width: 100%; max-height: 200px; object-fit: cover; border-radius: 14px; }
+.photo-row { gap: 6px; }
+.photo-row input:not([type=radio]) { width: 68px; padding: 0 8px; min-height: 44px; text-align: right; flex: none; }
+.photo-row .kcal { min-width: 46px; text-align: right; }
 
 /* progress */
 .readout { min-height: 24px; }

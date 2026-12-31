@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import * as n from '../js/nutrition.js';
 
 test('parseNum accepts comma decimals and rejects junk', () => {
@@ -54,7 +54,34 @@ test('search puts the plain food first', () => {
   assert.equal(n.searchFoods('banana', foods)[0].name, 'Banana, raw');
   assert.equal(n.searchFoods('whole milk', foods)[0].name, 'Milk, whole');
   assert.match(n.searchFoods('eggs', foods)[0].name, /^Egg/);
+  assert.match(n.searchFoods('pizza', foods)[0].name, /^Pizza,/);
+  assert.match(n.searchFoods('coke', foods)[0].name, /cola/i);
+  assert.match(n.searchFoods('french fries', foods)[0].name, /french fries/i);
   assert.deepEqual(n.searchFoods('zzzz', foods), []);
+});
+
+test('US barcode rows keep the label numbers', () => {
+  const f = n.fromBarcodeRow('0049000006346', ['Coca-Cola Can', 'Coca-Cola', 140, 0, 39, 0, 355, 1, '1 Can']);
+  assert.equal(f.portions[0].label, '1 Can (355 ml)');
+  assert.equal(n.scale(f.nutr, f.portions[0].mult).kcal, 140);
+  assert.equal(n.scale(f.nutr, f.portions[1].mult * 710).kcal, 280);
+  assert.equal(n.fromBarcodeRow('1', ['x', '', null, null, null, null, 30, 0, '']).portions[0].label, '1 serving (30 g)');
+});
+
+test('every barcode is valid and in the file the app will look in', () => {
+  const dir = new URL('../data/upc/', import.meta.url);
+  const files = readdirSync(dir);
+  assert.equal(files.length, 1000);
+  let count = 0;
+  for (const file of files) {
+    const rows = JSON.parse(readFileSync(new URL(file, dir)));
+    for (const [code, row] of Object.entries(rows)) {
+      count++;
+      if (!n.validBarcode(code) || n.normalizeBarcode(code) !== code || n.shard(code) + '.json' !== file) assert.fail(`${file}: ${code}`);
+      if (!row[0] || !(row[6] > 0) || (row[2] ?? 0) < 0) assert.fail(`${code}: ${JSON.stringify(row)}`);
+    }
+  }
+  assert.ok(count > 400000, `${count} barcodes`);
 });
 
 test('bundled foods are sane', () => {
